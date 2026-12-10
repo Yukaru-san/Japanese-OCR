@@ -94,3 +94,30 @@ test('a web engine whose import failed is imported again on the next call', asyn
   assert.deepEqual(await ocr.isOcrReady(), { ready: true });
   assert.equal(imports, 2);
 });
+
+test('the download is sized without asking the browser for a GPU adapter', async () => {
+  const { engineFiles, expectedBackend } = await import('../dist/esm/web/paddle.js');
+  let adapterRequests = 0;
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const setGpu = (gpu) =>
+    Object.defineProperty(globalThis, 'navigator', { value: { gpu }, configurable: true, writable: true });
+  const stored = fakeCaches();
+  try {
+    setGpu(undefined);
+    assert.equal(await expectedBackend(true), 'wasm');
+
+    setGpu({ requestAdapter: async () => (adapterRequests++, null) });
+    assert.equal(await expectedBackend(true), 'webgpu');
+    assert.equal(await expectedBackend(false), 'wasm');
+
+    // The CPU runtime is stored: it ran (or took over) before
+    stored.set(engineFiles('wasm')[2].url.href, new Uint8Array([1]));
+    assert.equal(await expectedBackend(true), 'wasm');
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'navigator', original);
+    else delete globalThis.navigator;
+    delete globalThis.caches;
+  }
+
+  assert.equal(adapterRequests, 0);
+});

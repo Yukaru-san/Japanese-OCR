@@ -12,7 +12,7 @@ import type * as OrtModule from 'onnxruntime-web';
 import type { Pt } from './geometry';
 import { convexHull, corners, dist, minAreaRect } from './geometry';
 import type { DownloadOptions, ModelFile } from './model-files';
-import { downloadFiles } from './model-files';
+import { downloadFiles, storedBytes } from './model-files';
 
 /** RGBA pixels, like `ImageData`. */
 export interface RgbaImage {
@@ -104,6 +104,7 @@ const REC_MAX_WIDTH = 4800;
 type Ort = typeof OrtModule;
 
 let loading: Promise<PaddleEngine> | null = null;
+let webGpu: Promise<boolean> | null = null;
 
 export interface LoadOptions extends DownloadOptions {
   /** `false` keeps the models on the CPU even where WebGPU is available. @default true */
@@ -155,6 +156,17 @@ export async function chooseBackend(gpu: boolean): Promise<PaddleBackend> {
   return gpu && (await hasWebGpu()) ? 'webgpu' : 'wasm';
 }
 
+/**
+ * The backend to show the download for, without asking for an adapter: where there is none, Chrome
+ * logs "No available adapters." on every request, e.g. each time a settings page shows the size.
+ * The runtime that is stored tells what ran before; else WebGPU where the browser has the API.
+ */
+export async function expectedBackend(gpu: boolean): Promise<PaddleBackend> {
+  const hasApi = !!(globalThis.navigator as { gpu?: unknown } | undefined)?.gpu;
+  if (!gpu || !hasApi || (await storedBytes([wasmFile('wasm')])) > 0) return 'wasm';
+  return 'webgpu';
+}
+
 /** The files the engine downloads for a backend: both models and the runtime's WebAssembly. */
 export function engineFiles(backend: PaddleBackend): ModelFile[] {
   return [
@@ -170,7 +182,12 @@ function wasmFile(backend: PaddleBackend): ModelFile {
     : { name: 'ort-wasm.bin', url: new URL('./assets/ort-wasm.bin', import.meta.url) };
 }
 
-async function hasWebGpu(): Promise<boolean> {
+// Asked once per page: the answer doesn't change while it is open
+function hasWebGpu(): Promise<boolean> {
+  return (webGpu ??= probeWebGpu());
+}
+
+async function probeWebGpu(): Promise<boolean> {
   const gpu = (globalThis.navigator as { gpu?: { requestAdapter(): Promise<unknown> } } | undefined)?.gpu;
   if (!gpu) return false;
   try {

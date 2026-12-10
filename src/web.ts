@@ -181,7 +181,7 @@ export class JapaneseOcrWeb extends WebPlugin implements JapaneseOcrEngine {
     try {
       const paddle = await import('./web/paddle');
       const { storedBytes, sizeOf } = await import('./web/model-files');
-      const files = paddle.engineFiles(await paddle.chooseBackend(webEngineOptions.gpu !== false));
+      const files = paddle.engineFiles(await paddle.expectedBackend(webEngineOptions.gpu !== false));
       return {
         downloadBytes: files.reduce((sum, file) => sum + sizeOf(file.name), 0),
         storedBytes: await storedBytes(files),
